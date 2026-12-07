@@ -69,6 +69,13 @@
     // verhouding tot de grootste maat die zou passen (1 = zo groot
     // mogelijk). Kleiner maken: bv. 0.7.
     const SENTENCE_TEXT_SCALE = 0.8;
+    // Vaste lettergrootte: in een even groot kader krijgt elke oefening
+    // dezelfde letters. De gewone grootte is de breedte van het kader
+    // gedeeld door dit getal (zo past een woord met 8 kaartjes op één
+    // rij), en nooit hoger dan de hoogte toelaat. Alleen een oefening die
+    // echt niet past, wordt kleiner.
+    const STANDARD_WIDTH_WORD = 12;
+    const STANDARD_WIDTH_SENTENCE = 16;
     const NUMBER_TEXT_SCALE = 0.8;
 
     /* ------------------------------------------------------------
@@ -954,11 +961,18 @@
         const imageSizeSteps = (isWide) =>
             pictureNode && !isWide ? [36, 30, 24, 18, 12] : [0];
         const imageSizesFirst = () => imageSizeSteps(wide)[0];
-        // Een getallenreeks heeft weinig, korte stukjes: die mogen groter
-        // dan een gewone zin.
-        const maxFs = (isSentence && !isNumbers
-            ? Math.min(96, height * 0.16)
-            : Math.min(150, height * 0.3)) * Math.max(1, settings.textSize);
+        // De gewone lettergrootte hangt alleen af van de grootte van het
+        // kader (en van grootte= in de link), niet van de inhoud. Zo zijn de
+        // letters in elke oefening even groot. Een getallenreeks heeft
+        // weinig, korte stukjes: die rekent als een woord.
+        const sentenceLike = isSentence && !isNumbers;
+        const heightCap = sentenceLike ? Math.min(96, height * 0.16) : Math.min(150, height * 0.3);
+        const widthCap = width / (sentenceLike ? STANDARD_WIDTH_SENTENCE : STANDARD_WIDTH_WORD);
+        const standard = Math.max(minFs, Math.min(heightCap, widthCap) * settings.textSize);
+        const maxFs = standard;
+        // Een extra rij kaartjes (of regel zin) alleen als de gewone
+        // grootte anders niet past.
+        const belowStandard = (fs) => fs < standard * 0.98;
 
         const apply = (fs, imgH) => {
             app.style.setProperty("--fs", `${fs.toFixed(1)}px`);
@@ -1003,16 +1017,16 @@
                 const total = tileNodes.length;
                 let rows = 1;
                 let fs = largest(1, imgH);
-                if (total >= 4) {
+                if (total >= 4 && belowStandard(fs)) {
                     const two = largest(2, imgH);
-                    if (two > fs * 1.2) {
+                    if (two > fs * 1.1) {
                         rows = 2;
                         fs = two;
                     }
                 }
-                if (total >= 9 && rows === 2) {
+                if (total >= 9 && rows === 2 && belowStandard(fs)) {
                     const three = largest(3, imgH);
-                    if (three > fs * 1.2) {
+                    if (three > fs * 1.1) {
                         rows = 3;
                         fs = three;
                     }
@@ -1043,8 +1057,11 @@
             best = { ...bestLayout(), lines };
             while (lines < maxLines) {
                 allowedLines = lines + 1;
+                if (!belowStandard(best.fs)) {
+                    break;
+                }
                 const next = bestLayout();
-                if (next.fs > best.fs * 1.25) {
+                if (next.fs > best.fs * 1.1) {
                     lines += 1;
                     best = { ...next, lines };
                 } else {
@@ -1061,8 +1078,7 @@
         } else if (isSentence) {
             scale = SENTENCE_TEXT_SCALE;
         }
-        // grootte= in de link, maar nooit groter dan wat past.
-        scale = Math.min(1, scale * settings.textSize);
+        // (grootte= zit al in de gewone grootte; nooit groter dan wat past.)
         apply(Math.max(minFs, best.fs * scale), best.imgH);
 
         // Na een juist antwoord blijven de vakjes zo breed als het antwoord,
@@ -1497,9 +1513,28 @@
         window.addEventListener("blur", cancelDrag);
 
         let resizeTimer = 0;
-        window.addEventListener("resize", () => {
+        const refit = () => {
             window.clearTimeout(resizeTimer);
             resizeTimer = window.setTimeout(fit, 80);
+        };
+        window.addEventListener("resize", refit);
+        // Genially toont een insluitvak soms pas later, of past de maat aan
+        // zonder 'resize'. Dan ook opnieuw schalen.
+        if (window.ResizeObserver) {
+            let lastSize = "";
+            new ResizeObserver(() => {
+                const size = `${app.clientWidth}x${app.clientHeight}`;
+                if (size !== lastSize) {
+                    lastSize = size;
+                    refit();
+                }
+            }).observe(app);
+        }
+        window.addEventListener("pageshow", refit);
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) {
+                refit();
+            }
         });
     }
 
